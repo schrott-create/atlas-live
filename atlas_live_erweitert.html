@@ -22,6 +22,7 @@
 <main>
 <aside id="mainMenu" aria-label="ATLAS LIVE Hauptmenü">
   <div class="main-menu-head"><div><strong>ATLAS LIVE</strong><span>Hauptmenü · Entdecken & steuern</span></div><button id="closeMainMenu" type="button" aria-label="Hauptmenü schließen">Karte anzeigen ✕</button></div>
+  <nav class="menu-tabs" id="menuTabs" aria-label="Menübereiche"><button type="button" data-tab="entdecken">🔭 Entdecken</button><button type="button" data-tab="ebenen">🗺️ Ebenen</button><button type="button" data-tab="staedte">🏙️ Städte</button><button type="button" data-tab="liste">★ Liste</button></nav>
   <section class="tools">
     <label class="label" for="search">Ort oder Straße suchen</label>
     <input id="search" placeholder="z. B. Main Street, La Fargeville oder Berlin">
@@ -85,6 +86,7 @@
       </div>
     </section>
     <p class="note" id="abmessage" hidden></p><p class="note" id="citymessage" hidden></p><p class="note" id="flightmessage" hidden></p>
+    <section class="viewport-panel" id="viewportPanel"><div class="country-section-head"><strong id="viewportHead">Im Kartenausschnitt</strong><button id="viewportToggle" type="button" class="vp-toggle">▦ Kacheln</button></div><div id="viewportList" class="vp-list"></div></section>
     <section class="menu-group windy-menu">
       <div class="menu-section-title">🌦️ Windy-Webcams <span>Optional</span></div>
       <div class="menu-group-content">
@@ -114,7 +116,7 @@
   </div>
   <footer>Quellen: Autobahn GmbH · Berlin.de · NYSDOT / 511NY · Flughäfen · Kartendaten © OpenStreetMap-Mitwirkende</footer>
 </aside>
-<div class="mapwrap"><div class="mapbadge">ATLAS LIVE · WELTKARTE</div><div class="maptools"><label class="mapstyle-label" for="mapStyle">Kartenstil</label><select id="mapStyle" aria-label="Kartenstil"><option value="street">Karte</option><option value="dark">Dunkel</option><option value="topo">Gelände</option><option value="satellite">Satellit</option></select></div><div id="map"></div></div>
+<div class="mapwrap"><div class="mapbadge">ATLAS LIVE · WELTKARTE</div><div class="mapfilter" id="mapFilter" aria-label="Kameras nach Art filtern"></div><div class="maptools"><label class="mapstyle-label" for="mapStyle">Kartenstil</label><select id="mapStyle" aria-label="Kartenstil"><option value="street">Karte</option><option value="dark">Dunkel</option><option value="topo">Gelände</option><option value="satellite">Satellit</option></select></div><div id="map"></div></div>
 <div class="camviewer" id="camviewer" role="dialog" aria-modal="true"><div class="camviewerbox"><div class="camviewhead"><strong id="camviewtitle">Kamera</strong><button id="camviewclose" type="button">Schließen ✕</button></div><iframe class="camframe" id="camframe" title="Öffentliche Live-Kamera" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><video class="camvideo" id="camvideo" controls autoplay muted playsinline style="display:none"></video><div class="camviewfoot" id="camviewnote">Wenn der Anbieter das Einbetten blockiert, nutze „Beim Betreiber öffnen“.</div></div></div>
   <div class="atlas-overlay" id="radioOverlay" role="dialog" aria-modal="true" aria-label="Weltweites Radio">
     <section class="atlas-panel radio-panel">

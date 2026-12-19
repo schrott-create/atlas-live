@@ -56,6 +56,7 @@ async function fetchJsonSafe(url,timeoutMs=12000){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
    try{
     const res=await fetch(url,{headers:{accept:'application/json'},signal:controller.signal});
+    if(res.status>=500&&attempt<2){await sleep(1200*(attempt+1));continue}
     if(res.status===429&&attempt<2){const ra=Number(res.headers.get('retry-after'));await sleep(Number.isFinite(ra)&&ra>0?Math.min(ra,20)*1000:3000*(attempt+1));continue}
     if(!res.ok)throw new Error(res.status===429?'Anbieter drosselt gerade (HTTP 429) – bitte kurz warten':'HTTP '+res.status);
     const data=await res.json(),entry={t:Date.now(),data};fetchCache.set(url,entry);
@@ -424,6 +425,12 @@ async function loadCityCams(){
 
 
 const OPEN_EYE_API='https://api.openeye.cam/v1';
+// Kartenansicht: /catalog/map liefert alle Kameras im Ausschnitt (serverseitig gebuendelt unter Zoom 10)
+const CAM_CATS={city:['Stadt','#4fc3f7'],traffic:['Verkehr','#ffb74d'],weather:['Wetter','#9fa8ff'],surf:['Strand & Surf','#26d7c4'],ski:['Ski & Berg','#f1f1f1'],port:['Hafen','#5c7cff'],park:['Natur & Park','#66bb6a'],wildlife:['Tiere','#c9a27e'],airport:['Flughafen','#e08cf0'],other:['Sonstige','#9e9e9e']};
+const camCanvas=L.canvas({padding:.4});
+let globalCamCategory='',viewportRows=[],viewportClustered=false,viewportGrid=false;
+function camCatColor(cat){return (CAM_CATS[cat]||CAM_CATS.other)[1]}
+function camCatLabel(cat){return (CAM_CATS[cat]||CAM_CATS.other)[0]}
 let globalCamRequest=0,globalCamTimer=null;
 let globalCamCatalogStats=null,globalCamStatsPromise=null;
 function globalCamCoverageText(){
@@ -457,15 +464,16 @@ function addGlobalCamMarker(row,cluster=false){
  const lat=Number(row.lat),lon=Number(row.lon);
  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180)return;
  const count=Number(row.count)||0;
- const marker=L.circleMarker([lat,lon],{
-  radius:cluster?Math.max(8,Math.min(21,7+Math.log2(Math.max(1,count))*2)):7,
-  color:cluster?'#f2c66d':'#73def4',weight:2,
-  fillColor:cluster?'#b78328':'#087eaa',fillOpacity:.94
- }).addTo(pointLayers.webcams);
+ let marker;
  if(cluster){
-  marker.bindPopup('<b>'+count.toLocaleString('de-DE')+' öffentliche Kameras in diesem Bereich</b><br><small>Weiter hineinzoomen, um einzelne Webcams zu sehen.</small>');
+  const size=Math.round(Math.max(26,Math.min(58,18+Math.log2(Math.max(1,count))*4)));
+  const label=count>=10000?Math.round(count/1000)+'k':count>=1000?(count/1000).toFixed(1).replace('.0','')+'k':String(count);
+  marker=L.marker([lat,lon],{icon:L.divIcon({className:'camcluster',html:'<span>'+label+'</span>',iconSize:[size,size]})}).addTo(pointLayers.webcams);
+  const cats=Object.entries(row.categories||{}).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>'<span style="color:'+camCatColor(k)+'">●</span> '+esc(camCatLabel(k))+': '+v).join('<br>');
+  marker.bindPopup('<b>'+count.toLocaleString('de-DE')+' öffentliche Kameras in diesem Bereich</b><br><small>'+cats+'<br>Klicken oder hineinzoomen für einzelne Webcams.</small>');
   marker.on('click',()=>map.setView([lat,lon],Math.min(16,Math.max(map.getZoom()+3,8))));
  }else{
+  marker=L.circleMarker([lat,lon],{renderer:camCanvas,radius:map.getZoom()>=13?8:6,color:'#0b1622',weight:1.5,fillColor:camCatColor(row.category),fillOpacity:.95}).addTo(pointLayers.webcams);
   marker.bindPopup('<b>'+esc(row.title||row.handle||'Öffentliche Webcam')+'</b><br>'+esc(globalCameraPlace(row))+'<br><small>Öffentliche Kamera · Quelle und Bild werden beim Öffnen geladen.</small>');
   marker.on('click',()=>openGlobalCamera(row));
  }
@@ -477,20 +485,42 @@ async function loadGlobalCameraMap(options={}){
  const west=Math.max(-180,bounds.getWest()),east=Math.min(180,bounds.getEast());
  const south=Math.max(-85,bounds.getSouth()),north=Math.min(85,bounds.getNorth());
  const bbox=west<east?[west,south,east,north].join(','):'-180,-85,180,85';
- const params=new URLSearchParams({bbox,limit:'250',sort:'fresh'});
+ const zoom=Math.max(0,Math.min(19,Math.round(map.getZoom())));
+ const params=new URLSearchParams({bbox,zoom:String(zoom),cluster:'auto',limit:'3000'});
+ if(globalCamCategory)params.set('category',globalCamCategory);
  try{
-  const data=await fetchJsonSafe(OPEN_EYE_API+'/catalog?'+params.toString(),25000);
+  const data=await fetchJsonSafe(OPEN_EYE_API+'/catalog/map?'+params.toString(),25000);
   if(request!==globalCamRequest)return;
-  const rows=normalizeGlobalCameraRows(data);
+  const clusters=Array.isArray(data.clusters)?data.clusters:[],items=Array.isArray(data.items)?data.items:[];
   clearGlobalCamMarkers();
-  rows.forEach(item=>addGlobalCamMarker(item,false));
-  $('globalCamStatus').textContent=rows.length+' öffentliche Kamera-Einträge im Kartenausschnitt geladen · '+rows.filter(isPlayableLiveVideo).length+' davon Live-Video.';
-  if(!options.silent)setMessage(rows.length+' echte Live-Videostreams im Kartenausschnitt gefunden.');
+  clusters.forEach(item=>addGlobalCamMarker(item,true));
+  items.forEach(item=>addGlobalCamMarker(item,false));
+  const total=Number(data.total)||items.length;
+  viewportRows=items;viewportClustered=clusters.length>0;renderViewportList(total);
+  const what=globalCamCategory?' ('+camCatLabel(globalCamCategory)+')':'';
+  $('globalCamStatus').textContent=total.toLocaleString('de-DE')+' Kameras'+what+' im Kartenausschnitt'+(viewportClustered?' · gebündelt, zum Aufteilen hineinzoomen':' · '+items.length.toLocaleString('de-DE')+' einzeln angezeigt');
+  if(!options.silent)setMessage(total.toLocaleString('de-DE')+' öffentliche Kameras im Kartenausschnitt.');
  }catch(error){
   if(request!==globalCamRequest)return;
   $('globalCamStatus').textContent='Weltweite Live-Video-Suche fehlgeschlagen: '+error.message;
   if(!options.silent)setMessage('Die weltweite Webcam-Suche ist gerade nicht erreichbar: '+error.message);
  }
+}
+function renderViewportList(total){
+ const box=$('viewportList');if(!box)return;
+ const head=$('viewportHead');if(head)head.textContent='Im Kartenausschnitt · '+(Number(total)||0).toLocaleString('de-DE');
+ box.innerHTML='';box.classList.toggle('grid',viewportGrid);
+ if(viewportClustered||!viewportRows.length){const p=document.createElement('p');p.className='note';p.textContent=viewportClustered?'Viele Kameras: auf der Karte in eine Zahlenblase klicken oder hineinzoomen, dann erscheinen sie hier einzeln.':'Keine Kameras im Ausschnitt. Karte verschieben oder Filter ändern.';box.appendChild(p);return;}
+ const c=map.getCenter();
+ const rows=[...viewportRows].sort((a,b)=>map.distance(c,[a.lat,a.lon])-map.distance(c,[b.lat,b.lon])).slice(0,viewportGrid?24:60);
+ rows.forEach((row,i)=>{
+  const el=document.createElement('button');el.type='button';el.className='vp-item';
+  const dot='<i style="background:'+camCatColor(row.category)+'"></i>';
+  el.innerHTML=(viewportGrid?'<span class="vp-thumb"><img alt="" loading="lazy"></span>':'')+'<span class="vp-text">'+dot+'<b>'+esc(row.title||'Öffentliche Webcam')+'</b><small>'+esc(camCatLabel(row.category))+'</small></span>';
+  el.onclick=()=>{map.setView([row.lat,row.lon],Math.max(map.getZoom(),13));openGlobalCamera(row)};
+  box.appendChild(el);
+  if(viewportGrid){const img=el.querySelector('img');fetchJsonSafe(OPEN_EYE_API+'/catalog/'+encodeURIComponent(row.id),15000).then(d=>{if(d&&d.preview_url){img.onerror=()=>el.classList.add('dead');img.src=d.preview_url}else el.classList.add('dead')}).catch(()=>el.classList.add('dead'));}
+ });
 }
 function globalCamVideoType(row){
  const view=row?.view||{},url=String(view.url||row?.stream_url||row?.url||'').toLowerCase();
@@ -1390,3 +1420,37 @@ async function loadDigitrafficGeoJSON(url,group,label,style,popupBuilder){
 $('commandShips').onclick=()=>loadDigitrafficGeoJSON('https://meri.digitraffic.fi/api/ais/v1/locations',pointLayers.digitrafficShips,'Schiffe',{radius:5,color:'#72d7ff',weight:1,fillColor:'#168bc2',fillOpacity:.9},p=>'<b>🚢 '+esc(p.name||p.shipName||'AIS-Schiff')+'</b><br>'+esc(p.destination||'Ziel unbekannt')+'<br>Quelle: Fintraffic AIS');
 $('commandTrains').onclick=()=>loadDigitrafficGeoJSON('https://rata.digitraffic.fi/api/v1/train-locations/latest',pointLayers.digitrafficTrains,'Züge',{radius:5,color:'#ffe08a',weight:1,fillColor:'#d28a20',fillOpacity:.95},p=>'<b>🚆 Zug '+esc(p.trainNumber??p.train_number??'unbekannt')+'</b><br>'+esc(p.operatorShortCode||p.operator||'Fintraffic')+'<br>Quelle: Digitraffic Rail');
 
+
+// --- Filterleiste ueber der Karte
+(function(){
+ const bar=$('mapFilter');if(!bar)return;
+ const mk=(key,label,color)=>{const b=document.createElement('button');b.type='button';b.dataset.cat=key;b.innerHTML=(color?'<i style="background:'+color+'"></i>':'')+label;b.className=key===globalCamCategory?'on':'';
+  b.onclick=async()=>{globalCamCategory=key;bar.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+   if(!map.hasLayer(pointLayers.webcams)){const lb=document.querySelector('[data-layer="webcams"]');if(lb)lb.click();else{pointLayers.webcams.addTo(map);await loadGlobalCameraMap()}}else await loadGlobalCameraMap();};
+  bar.appendChild(b)};
+ mk('','Alle');Object.entries(CAM_CATS).forEach(([k,[l,c]])=>mk(k,l,c));
+})();
+// --- Liste/Kacheln umschalten
+$('viewportToggle')?.addEventListener('click',e=>{viewportGrid=!viewportGrid;e.currentTarget.textContent=viewportGrid?'☰ Liste':'▦ Kacheln';renderViewportList(viewportRows.length)});
+// --- Menue in Reiter
+(function(){
+ const menu=$('mainMenu'),tabs=$('menuTabs');if(!menu||!tabs)return;
+ const tools=menu.querySelector('section.tools');
+ const pick=(sel)=>[...menu.querySelectorAll(sel)];
+ const groups={
+  entdecken:[...pick('#mainMenu > section.tools > label[for="search"], #search, #mainMenu > section.tools > p.note, #mainMenu > section.tools > .row, #globalCamSearchPanel, #viewportPanel, .hub-actions')],
+  ebenen:[...pick('#mapMenuGroup, .windy-menu, #abmessage, #citymessage, #flightmessage')],
+  staedte:[...pick('.global-cam-citychips')],
+  liste:[...pick('#mainMenu > .listhead, #listUpdated, #mainMenu > .filterbox, #mainMenu > .folder-manage, #autobahnList')]
+ };
+ // Staedte-Chips in eigenen Bereich verschieben
+ const cityBox=document.createElement('section');cityBox.className='tab-cities';cityBox.innerHTML='<div class="country-section-head"><strong>🏙️ STÄDTE & THEMEN</strong><span>Ein Klick zeigt die Kameras</span></div>';
+ groups.staedte.forEach(n=>cityBox.appendChild(n));tools.appendChild(cityBox);groups.staedte=[cityBox];
+ const listHost=$('autobahnList')?.closest('#mainMenu > div')||null;if(listHost&&!groups.liste.includes(listHost))groups.liste.push(listHost);
+ const show=(key)=>{Object.entries(groups).forEach(([k,els])=>els.forEach(el=>el.classList.toggle('tab-hidden',k!==key)));tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.tab===key));try{localStorage.setItem('atlasTab',key)}catch{}};
+ tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+ let start='entdecken';try{start=localStorage.getItem('atlasTab')||start}catch{}
+ show(groups[start]?start:'entdecken');
+})();
+// --- Webcams beim Start sichtbar
+setTimeout(()=>{if(!map.hasLayer(pointLayers.webcams)){const lb=document.querySelector('[data-layer="webcams"]');if(lb)lb.click()}},300);
