@@ -117,6 +117,12 @@ e.respondWith(fetch(e.request).then(r=>{if(r.ok){const c=r.clone();caches.open(C
     return Response(body, content_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
+@app.route("/google87696ea7fa6cf2f1.html")
+def google_site_verification():
+    # Google Search Console Besitzbestaetigung - nicht entfernen.
+    return Response("google-site-verification: google87696ea7fa6cf2f1.html", content_type="text/html; charset=utf-8")
+
+
 @app.route("/health")
 def health():
     return jsonify({"status": "online", "app": "ATLAS LIVE"})
