@@ -18,16 +18,15 @@
 </head>
 <body class="menu-open">
 <script>if(matchMedia('(max-width:760px)').matches)document.body.classList.remove('menu-open');</script>
-<header><button class="logo" id="homeMenuButton" type="button" aria-label="Hauptmenü öffnen" title="Hauptmenü">◎</button><div><h1>ATLAS LIVE</h1><div class="sub">PUBLIC CAMERA EXPLORER · KEY-FREE</div></div><div class="status">● PUBLIC SOURCES ONLY</div></header>
+<header><button class="logo" id="homeMenuButton" type="button" aria-label="Hauptmenü öffnen" title="Hauptmenü">◎</button><button id="menuOpenBtn" class="menu-open-btn" type="button">☰ Menü</button><div><h1>ATLAS LIVE</h1><div class="sub">PUBLIC CAMERA EXPLORER · KEY-FREE</div></div><div class="status">● PUBLIC SOURCES ONLY</div></header>
 <main>
 <aside id="mainMenu" aria-label="ATLAS LIVE Hauptmenü">
   <div class="main-menu-head"><div><strong>ATLAS LIVE</strong><span>Hauptmenü · Entdecken & steuern</span></div><button id="closeMainMenu" type="button" aria-label="Hauptmenü schließen">Karte anzeigen ✕</button></div>
   <nav class="menu-tabs" id="menuTabs" aria-label="Menübereiche"><button type="button" data-tab="entdecken">🔭 Entdecken</button><button type="button" data-tab="ebenen">🗺️ Ebenen</button><button type="button" data-tab="staedte">🏙️ Städte</button><button type="button" data-tab="liste">★ Liste</button></nav>
   <section class="tools">
     <label class="label" for="search">Ort oder Straße suchen</label>
-    <input id="search" placeholder="z. B. Main Street, La Fargeville oder Berlin">
-    <p class="note">Suche Orte und Straßen weltweit. Erkannte Straßen werden – wenn Kartendaten vorhanden sind – auf der Karte hervorgehoben.</p>
-    <div class="row"><button id="locate" type="button">Weltkarte</button><button id="regionHome" type="button">La Fargeville & Umgebung</button></div>
+    <input id="search" placeholder="Ort oder Straße, z. B. Berlin">
+    <div class="row row3"><button id="locate" type="button">🌍 Welt</button><button id="nearMe" type="button">📍 In meiner Nähe</button><button id="regionHome" type="button">🏠 La Fargeville</button></div>
     <p class="note" id="message">Weltkarte mit öffentlichen Livekameras. Wähle eine Region, Stadt oder Kategorie – oder suche einen Ort.</p>
     <section class="menu-group" id="mapMenuGroup">
       <div class="menu-section-title">🗺️ Karten & Regionen <span>Einfach auswählen</span></div>
@@ -106,7 +105,6 @@
       
       
     </div>
-    <p class="note">Die Kartenebenen zeigen georeferenzierte Kameras und Standorte direkt auf der Karte. Nicht einbettbare Verzeichnis-Seiten werden nicht als Kamera-Punkte ausgegeben.</p>
   </section>
   <div class="listhead"><span>Quellen & Kameras</span><span id="count">0</span></div>
   <div class="listupdated" id="listUpdated">Noch nicht geladen</div>
@@ -114,10 +112,10 @@
   <section class="folder-manage"><div class="folder-manage-title">Eigene Ordner</div><div class="foldertools"><button id="newFolder" type="button">＋ Neu</button><button id="renameFolder" type="button">Umbenennen</button><button id="deleteFolder" type="button">Löschen</button></div><div class="folderhint" id="folderHint">Ordner bleiben auf diesem Gerät gespeichert.</div></section><div class="folderbar" id="folderBar"></div><div id="cameraList">
    <div id="autobahnList"></div>
   </div>
-  <footer>Quellen: Autobahn GmbH · Berlin.de · NYSDOT / 511NY · Flughäfen · Kartendaten © OpenStreetMap-Mitwirkende</footer>
+  <footer>Kameras: OpenEye-Katalog · Autobahn GmbH · NYSDOT / 511NY · Fintraffic u. a. · Karte © Esri · © OpenStreetMap-Mitwirkende</footer>
 </aside>
 <div class="mapwrap"><div class="mapbadge">ATLAS LIVE · WELTKARTE</div><div class="mapfilter" id="mapFilter" aria-label="Kameras nach Art filtern"></div><div class="maptools"><label class="mapstyle-label" for="mapStyle">Kartenstil</label><select id="mapStyle" aria-label="Kartenstil"><option value="street">Karte</option><option value="dark">Dunkel</option><option value="topo">Gelände</option><option value="satellite">Satellit</option></select></div><div id="map"></div></div>
-<div class="camviewer" id="camviewer" role="dialog" aria-modal="true"><div class="camviewerbox"><button id="camviewback" class="camviewback" type="button">← Zurück zur Karte</button><div class="camviewhead"><strong id="camviewtitle">Kamera</strong><button id="camviewclose" type="button">Schließen ✕</button></div><iframe class="camframe" id="camframe" title="Öffentliche Live-Kamera" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><video class="camvideo" id="camvideo" controls autoplay muted playsinline style="display:none"></video><div class="camviewfoot" id="camviewnote">Wenn der Anbieter das Einbetten blockiert, nutze „Beim Betreiber öffnen“.</div></div></div>
+<div class="camviewer" id="camviewer" role="dialog" aria-modal="true"><div class="camviewerbox"><button id="camviewback" class="camviewback" type="button">← Zurück zur Karte</button><div class="camviewhead"><strong id="camviewtitle">Kamera</strong><button id="camviewclose" class="camviewclose-big" type="button">← Zurück zur Karte</button></div><iframe class="camframe" id="camframe" title="Öffentliche Live-Kamera" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><video class="camvideo" id="camvideo" controls autoplay muted playsinline style="display:none"></video><div class="camviewfoot" id="camviewnote">Wenn der Anbieter das Einbetten blockiert, nutze „Beim Betreiber öffnen“.</div></div></div>
   <div class="atlas-overlay" id="radioOverlay" role="dialog" aria-modal="true" aria-label="Weltweites Radio">
     <section class="atlas-panel radio-panel">
       <div class="atlas-panel-head"><h2>ATLAS LIVE · Weltweites Radio</h2><button id="closeRadio" type="button">Schließen ✕</button></div>

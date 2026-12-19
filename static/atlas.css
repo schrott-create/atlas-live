@@ -692,3 +692,19 @@ header{position:relative;z-index:2701}
 .camviewback{position:sticky;top:0;z-index:5;width:100%;margin:0;padding:12px 14px;font-size:14px;font-weight:800;text-align:left;border-radius:0;background:#0f5f7f;color:#fff;border:0;border-bottom:1px solid #3cc3e6;cursor:pointer}
 .camviewback:hover{background:#13779e}
 [data-global-city].active{background:#0f5f7f;border-color:#3cc3e6;color:#fff}
+
+/* v4: Erstbesucher-Runde */
+.camviewback{display:none}
+.camviewclose-big{background:#0f5f7f!important;color:#fff!important;font-weight:800;border:1px solid #3cc3e6!important;padding:9px 14px!important;width:auto!important;white-space:nowrap}
+#camframe{background:#050a12}
+.mapfilter{top:62px;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding:5px;gap:4px;scrollbar-width:none}
+.mapfilter::-webkit-scrollbar{display:none}
+.mapfilter button{padding:5px 9px;font-size:12px;white-space:nowrap}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.row3 button{font-size:13px;padding:10px 6px;min-height:0}
+.menu-open-btn{display:none;width:auto!important;margin:0 0 0 10px;padding:7px 12px;font-weight:800;border-radius:10px;background:#0f5f7f;color:#fff;border:1px solid #3cc3e6}
+body:not(.menu-open) .menu-open-btn{display:inline-block}
+@media(max-width:760px){.menu-open-btn{display:inline-block}.mapfilter{top:auto;bottom:22px;left:8px;right:8px;transform:none;max-width:none}}
+@media(min-width:761px){.mapfilter{top:10px;left:60px;right:250px;transform:none;max-width:none;width:max-content;max-width:calc(100% - 310px)}body.menu-open .mapfilter{left:calc(var(--menu-w,330px) + 60px);max-width:calc(100% - var(--menu-w,330px) - 310px)}}
+.menu-open-btn{white-space:nowrap;font-size:13px;line-height:1.1}
+@media(max-width:760px){.mapbadge{display:none}.menu-open-btn{padding:6px 10px}}

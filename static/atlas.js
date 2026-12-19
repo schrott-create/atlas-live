@@ -1,4 +1,4 @@
-const map=L.map('map',{worldCopyJump:true}).setView([25,8],2);
+const map=L.map('map',{worldCopyJump:true,minZoom:2,maxBounds:[[-85,-540],[85,540]],maxBoundsViscosity:.8}).setView([25,8],2);
 const mapLayers={
  street:L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles &copy; Esri — World Street Map',maxZoom:19}),
  dark:L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles &copy; Esri — Dark Gray Canvas',maxZoom:16}),
@@ -333,6 +333,11 @@ function getSharedMapView(){
  return {center:[lat,lon],zoom:Math.max(2,Math.min(18,zoom))};
 }
 let camRefreshTimer=null;
+const PREVIEW_OK=s=>!['missing','dead','error','offline'].includes(String(s||'').toLowerCase());
+function frameDoc(inner){return '<!doctype html><html><body style="margin:0;height:100vh;background:#050a12;color:#cfe3f5;font:15px system-ui,sans-serif;display:grid;place-items:center;text-align:center">'+inner+'</body></html>'}
+function showFrameImage(url){$('camframe').srcdoc=frameDoc('<img src="'+esc(url)+'" style="max-width:100%;max-height:100vh;object-fit:contain">')}
+function showFrameLink(url,title){$('camframe').srcdoc=frameDoc('<div style="padding:24px;max-width:420px"><div style="font-size:42px">📡</div><p style="font-size:17px;font-weight:700;margin:10px 0">'+esc(title||'Live-Kamera')+'</p><p style="opacity:.8">Diese Kamera zeigt ihr Live-Bild nur auf der Seite des Betreibers.</p>'+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:14px;padding:12px 18px;border-radius:10px;background:#0f5f7f;color:#fff;font-weight:800;text-decoration:none">Live-Bild beim Betreiber öffnen ↗</a>':'')+'</div>')}
+function youtubeIdFrom(url){const m=String(url||'').match(/(?:earthlive\.tv\/[^?#]*?\/|youtube\.com\/(?:watch\?v=|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?=$|[-?&#/])/);return m?m[1]:''}
 function openCameraView(camera){
  const frame=$('camframe'),viewer=$('camviewer'),note=$('camviewnote');
  if(camRefreshTimer){clearInterval(camRefreshTimer);camRefreshTimer=null;}
@@ -341,20 +346,20 @@ function openCameraView(camera){
  const sourceLink=camera.url||camera.embedUrl||camera.imageUrl||'';
  const openLink=sourceLink?'<a class="cam-source-link" href="'+esc(sourceLink)+'" target="_blank" rel="noopener noreferrer">Beim Betreiber öffnen ↗</a>':'';
  if(!directPlayer){
-  frame.src='about:blank';
+  frame.removeAttribute('src');showFrameLink(sourceLink,camera.name);
   note.innerHTML='<strong>Offizielle Betreiberseite</strong><br>Diese Quelle stellt den Stream auf ihrer eigenen Seite bereit oder erlaubt keine sichere Einbettung. '+openLink;
   viewer.classList.add('open');setMessage('Betreiberseite geöffnet – der Stream wird direkt beim Anbieter angezeigt.');return;
  }
  note.innerHTML='<span>Quelle: '+esc(camera.source||'Öffentliche Webcam')+'. '+(camera.imageUrl?'Aktuelles Standbild; automatische Aktualisierung.':'Live-Player, sofern der Anbieter Einbettung zulässt.')+'</span> '+openLink;
  if(camera.imageUrl){
-  frame.style.background='#050a12';
-  const refresh=()=>{frame.src=camera.preserveImageUrl?camera.imageUrl:camera.imageUrl+(camera.imageUrl.includes('?')?'&':'?')+'atlas_refresh='+Date.now();};
+  frame.removeAttribute('src');
+  const refresh=()=>showFrameImage(camera.preserveImageUrl?camera.imageUrl:camera.imageUrl+(camera.imageUrl.includes('?')?'&':'?')+'atlas_refresh='+Date.now());
   refresh();if(!camera.preserveImageUrl)camRefreshTimer=setInterval(refresh,camera.refreshMs||300000);
- }else frame.src=camera.embedUrl;
+ }else{frame.removeAttribute('srcdoc');frame.src=camera.embedUrl;}
  viewer.classList.add('open');
 }
 $('camviewback').onclick=()=>$('camviewclose').click();
-$('camviewclose').onclick=()=>{$('camviewer').classList.remove('open');$('camframe').src='about:blank';$('camframe').style.display='block';stopGlobalCamWhep();if(camRefreshTimer){clearInterval(camRefreshTimer);camRefreshTimer=null;}};
+$('camviewclose').onclick=()=>{$('camviewer').classList.remove('open');$('camframe').removeAttribute('srcdoc');$('camframe').src='about:blank';$('camframe').style.display='block';stopGlobalCamWhep();if(camRefreshTimer){clearInterval(camRefreshTimer);camRefreshTimer=null;}};
 $('camviewer').addEventListener('click',e=>{if(e.target===$('camviewer'))$('camviewclose').click()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('camviewer').classList.contains('open'))$('camviewclose').click()});
 async function getFintrafficCameraSources(){
@@ -467,6 +472,7 @@ function addGlobalCamMarker(row,cluster=false){
  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180)return;
  const count=Number(row.count)||0;
  let marker;
+ if(cluster&&count<=1){cluster=false;row={...row,category:Object.keys(row.categories||{})[0]||row.category};}
  if(cluster){
   const size=Math.round(Math.max(26,Math.min(58,18+Math.log2(Math.max(1,count))*4)));
   const label=count>=10000?Math.round(count/1000)+'k':count>=1000?(count/1000).toFixed(1).replace('.0','')+'k':String(count);
@@ -521,7 +527,7 @@ function renderViewportList(total){
   el.innerHTML=(viewportGrid?'<span class="vp-thumb"><img alt="" loading="lazy"></span>':'')+'<span class="vp-text">'+dot+'<b>'+esc(row.title||'Öffentliche Webcam')+'</b><small>'+esc(camCatLabel(row.category))+'</small></span>';
   el.onclick=()=>{map.setView([row.lat,row.lon],Math.max(map.getZoom(),13));openGlobalCamera(row)};
   box.appendChild(el);
-  if(viewportGrid){const img=el.querySelector('img');fetchJsonSafe(OPEN_EYE_API+'/catalog/'+encodeURIComponent(row.id),15000).then(d=>{if(d&&d.preview_url){img.onerror=()=>el.classList.add('dead');img.src=d.preview_url}else el.classList.add('dead')}).catch(()=>el.classList.add('dead'));}
+  if(viewportGrid){const img=el.querySelector('img');fetchJsonSafe(OPEN_EYE_API+'/catalog/'+encodeURIComponent(row.id),15000).then(d=>{if(d&&d.preview_url&&PREVIEW_OK(d.preview_state)&&!youtubeIdFrom(d.view?.url)){img.onerror=()=>el.classList.add('dead');img.src=d.preview_url}else if(d&&youtubeIdFrom(d.view?.url)){img.onerror=()=>el.classList.add('dead');img.src='https://i.ytimg.com/vi/'+youtubeIdFrom(d.view.url)+'/mqdefault.jpg'}else el.classList.add('dead')}).catch(()=>el.classList.add('dead'));}
  });
 }
 function globalCamVideoType(row){
@@ -755,7 +761,12 @@ async function openGlobalCamera(row){
   }
   if(view.url&&(['page','embed','html'].some(kind=>String(view.url_type||'').toLowerCase().includes(kind)))){
    // Betreiberseiten verbieten meist Einbettung -> frueher weisses Fenster. Jetzt: letztes Vorschaubild + Link zum Betreiber.
-   if(cam.preview_url&&cam.preview_state!=='dead'){
+   const yt=youtubeIdFrom(view.url);
+   if(yt){
+    openCameraView({name:title,place:globalCameraPlace(cam),url:view.url,embedUrl:'https://www.youtube-nocookie.com/embed/'+yt+'?autoplay=1&mute=1&playsinline=1',source:attribution.name||cam.publisher||'YouTube'});
+    $('camviewnote').innerHTML='YouTube-Livestream. Zeigt YouTube „nicht verfügbar“, ist dieser Stream beendet: <a class="cam-source-link" href="'+esc(view.url)+'" target="_blank" rel="noopener noreferrer">aktuellen Stream beim Betreiber öffnen ↗</a>';setMessage(title+' · YouTube-Livestream gestartet.');return;
+   }
+   if(cam.preview_url&&PREVIEW_OK(cam.preview_state)){
     openCameraView({name:title,place:globalCameraPlace(cam),url:view.url,imageUrl:cam.preview_url,preserveImageUrl:true,source:attribution.name||cam.publisher||'Kamerabetreiber'});
     $('camviewnote').innerHTML='Letztes Vorschaubild. Das Live-Bild zeigt nur der Betreiber: <a class="cam-source-link" href="'+esc(view.url)+'" target="_blank" rel="noopener noreferrer">Beim Betreiber öffnen ↗</a>';
     setMessage(title+' · Vorschaubild geöffnet.');return;
@@ -764,7 +775,7 @@ async function openGlobalCamera(row){
    $('camviewnote').textContent='Diese Quelle ist eine Betreiberseite, kein direkt abspielbarer Videostream. Falls Einbettung blockiert wird, öffne die Originalseite.';
    setMessage(title+' · Betreiberseite geöffnet.');return;
   }
-  if(view.render==='image'||cam.preview_url||view.url_type==='image'){
+  if(view.render==='image'||(cam.preview_url&&PREVIEW_OK(cam.preview_state))||view.url_type==='image'){
    if(!source)throw new Error('Für diese Kamera ist gerade kein Bildlink verfügbar.');
    openCameraView({name:title,place:globalCameraPlace(cam),url:source,imageUrl:source,preserveImageUrl:true,source:attribution.name||cam.publisher||'OpenEye'});
    $('camviewnote').textContent='Kamera-Bild / letzter verfügbarer Frame – kein bestätigter Video-Livestream. Quelle: '+(attribution.name||cam.publisher||'OpenEye');
@@ -1312,7 +1323,7 @@ async function loadAutobahn(){
  finally{if(button)button.disabled=false}
 }
 
-window.addEventListener('load',()=>setTimeout(()=>{if(!getSharedMapView())map.setView([25,8],2);setMessage('Weltkarte bereit. Wähle links die Kartenebenen aus, deren Punkte du sehen möchtest.')},650));
+window.addEventListener('load',()=>setTimeout(()=>{if(!getSharedMapView())map.setView([25,8],2);setMessage('Über 200.000 Livekameras weltweit. Zahl anklicken oder hineinzoomen – dann Kamera anklicken.')},650));
 $('regionHome').onclick=async()=>{map.setView([44.18,-75.93],9);await setMapLayerVisible('usa',true);setMessage('La Fargeville und die verfügbaren, georeferenzierten Kameras der Thousand-Islands-Region werden angezeigt.');};
 $('locate').addEventListener('click',()=>{map.setView([25,8],2);setMessage('Weltkarte angezeigt. Wähle eine Kameraquelle.')});
 let searchMarker=null,roadLayer=L.geoJSON(null,{style:{color:'#ffbf47',weight:6,opacity:.95}}).addTo(map);
@@ -1481,3 +1492,6 @@ $('viewportToggle')?.addEventListener('click',e=>{viewportGrid=!viewportGrid;e.c
 })();
 // --- Webcams beim Start sichtbar
 setTimeout(()=>{if(!map.hasLayer(pointLayers.webcams)){const lb=document.querySelector('[data-layer="webcams"]');if(lb)lb.click()}},300);
+
+$('nearMe').onclick=()=>{if(!navigator.geolocation){setMessage('Standort wird von diesem Browser nicht unterstützt.');return}setMessage('Standort wird ermittelt …');navigator.geolocation.getCurrentPosition(p=>{globalCamBboxLock=null;if(!map.hasLayer(pointLayers.webcams))pointLayers.webcams.addTo(map);map.setView([p.coords.latitude,p.coords.longitude],11);setMessage('Kameras in deiner Nähe.');if(window.innerWidth<=760&&typeof closeMainMenu==='function')closeMainMenu()},()=>setMessage('Standort nicht freigegeben. Suche stattdessen einen Ort.'),{timeout:10000,maximumAge:600000})};
+$('menuOpenBtn').onclick=()=>$('homeMenuButton').click();
