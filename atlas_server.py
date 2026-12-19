@@ -12,6 +12,27 @@ AUTOBAHN_BASE = "https://verkehr.autobahn.de/o/autobahn"
 
 app = Flask(__name__)
 
+# Kleiner TTL-Cache fuer Upstream-GETs: schont Fremd-APIs (429) und beschleunigt Wiederholungen.
+_get_cache = {}
+_get_cache_lock = Lock()
+
+
+def _cached_get(url, params=None, ttl=300, **kwargs):
+    key = (url, tuple(sorted((params or {}).items())))
+    now = time.time()
+    with _get_cache_lock:
+        hit = _get_cache.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+    response = requests.get(url, params=params, **kwargs)
+    # Nur echte Antworten cachen (Test-Doubles nicht), nur bei Erfolg
+    if isinstance(response, requests.Response) and response.ok:
+        with _get_cache_lock:
+            if len(_get_cache) > 500:
+                _get_cache.clear()
+            _get_cache[key] = (now, response)
+    return response
+
 @app.route("/")
 def home():
     return send_from_directory(BASE_DIR, "atlas_live_erweitert.html")
@@ -43,7 +64,7 @@ def sitemap_xml():
 def fintraffic_stations():
     upstream = "https://tie.digitraffic.fi/api/weathercam/v1/stations"
     try:
-        response = requests.get(
+        response = _cached_get(
             upstream,
             headers={
                 "Accept": "application/json",
@@ -94,7 +115,7 @@ def autobahn_webcams():
     def fetch_road(road):
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,12}", str(road)):
             return []
-        response = requests.get(
+        response = _cached_get(
             f"{AUTOBAHN_BASE}/{road}/services/webcam",
             headers={"Accept": "application/json", "User-Agent": "ATLAS-LIVE/1.0"},
             timeout=(4, 12),
@@ -143,7 +164,7 @@ def autobahn_data(road=None):
         upstream = AUTOBAHN_BASE + "/" + road + "/services/webcam"
 
     try:
-        response = requests.get(
+        response = _cached_get(
             upstream,
             headers={"Accept": "application/json", "User-Agent": "ATLAS-LIVE/1.0"},
             timeout=20,
@@ -178,7 +199,7 @@ def radio_stations():
     if tag:
         params["tag"] = tag
     try:
-        response = requests.get(
+        response = _cached_get(
             "https://de1.api.radio-browser.info/json/stations/search",
             params=params,
             headers={"Accept": "application/json", "User-Agent": "ATLAS-LIVE/1.0 (world radio directory)"},

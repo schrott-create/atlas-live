@@ -2,7 +2,9 @@ import fs from "node:fs";
 import vm from "node:vm";
 
 const path = new URL("../atlas_live_erweitert.html", import.meta.url);
-const html = fs.readFileSync(path, "utf8");
+// Seite + ausgelagerte Dateien (static/) zusammen pruefen: externe Skripte werden fuer den Check wieder eingesetzt
+const staticDir = new URL("../static/", import.meta.url);
+const html = fs.readFileSync(path, "utf8").replace(/<script src="\/static\/([^"]+)"><\/script>/g, (_, f) => "<script>\n" + fs.readFileSync(new URL(f, staticDir), "utf8") + "</script>");
 const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 let checkedScripts = 0;
 
@@ -72,8 +74,8 @@ for (const id of ["map", "search", "windyLoad", "openWall", "randomCamera", "sha
 if (html.includes("roadmapOverlay") || html.includes("openRoadmap") || html.includes("roadmapPrevious") || html.includes("roadmapNew")) throw new Error("Entfernter 80-Ideen-Tab ist noch im Frontend vorhanden.");
 if (!html.includes("radioMarkers") || !html.includes("geo_lat") || !html.includes("radioSearch")) throw new Error("Radio-Kartenpunkte oder Suchfunktion fehlen.");
 if (!html.includes("getFintrafficCameraSources") || !html.includes("weathercam.digitraffic.fi")) throw new Error("Fintraffic-Kameras oder Bildaktualisierung fehlen.");
-if (!html.includes("basemaps.cartocdn.com/dark_all")) throw new Error("Dunkle Kartenkacheln fehlen.");
-if (!html.includes("basemaps.cartocdn.com/rastertiles/voyager")) throw new Error("Neue Kartenbasis fehlt.");
+if (!html.includes("World_Dark_Gray_Base")) throw new Error("Dunkle Kartenkacheln fehlen.");
+if (!html.includes("World_Street_Map")) throw new Error("Neue Kartenbasis fehlt.");
 if (!html.includes('data-layer="radio"') || !html.includes('data-layer="webcams"')) throw new Error("Seitliche Kartenebenen fehlen.");
 if (!html.includes("params.set('limit','200')")) throw new Error("Radio-Kartenpunkte werden nicht mit erweitertem Limit geladen.");
 if (html.includes("stateCamsOverlay") || html.includes("maritimeOverlay")) throw new Error("Externe Kamera-Verteiler-Overlays sind noch vorhanden.");
