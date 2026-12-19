@@ -1563,3 +1563,9 @@ $('camfav').onclick=()=>{const c=currentCatalogCam;if(!c)return;if(camFavs[c.id]
 $('camshare').onclick=async()=>{const c=currentCatalogCam;if(!c)return;const url=location.origin+location.pathname+'?cam='+encodeURIComponent(c.id);try{if(navigator.share&&matchMedia('(max-width:760px)').matches){await navigator.share({title:c.title||'Live-Kamera',url})}else{await navigator.clipboard.writeText(url);setMessage('Link zur Kamera kopiert.');$('camshare').textContent='✓ Kopiert';setTimeout(()=>$('camshare').textContent='🔗 Link',1500)}}catch{prompt('Link zur Kamera:',url)}};
 $('vpFavs').onclick=e=>{showFavCams=!showFavCams;e.currentTarget.classList.toggle('on',showFavCams);renderViewportList(viewportRows.length)};
 (async function(){const id=new URLSearchParams(location.search).get('cam');if(!id)return;try{const d=await fetchJsonSafe(OPEN_EYE_API+'/catalog/'+encodeURIComponent(id),18000);const cam=d.item||d.camera||d;if(!cam||!Number.isFinite(Number(cam.lat)))throw new Error('Kamera nicht gefunden');setTimeout(()=>{map.setView([cam.lat,cam.lon],14);openGlobalCamera(cam)},900)}catch(err){setMessage('Geteilte Kamera nicht gefunden: '+err.message)}})();
+
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const o=document.querySelector('.atlas-overlay.open');if(o){const b=o.querySelector('[id^="close"]');if(b)b.click()}});
+// v7: Stadtseiten /webcams/<stadt>
+if(window.ATLAS_CITY){setTimeout(()=>{try{searchGlobalCity(window.ATLAS_CITY)}catch(e){}},1400)}
+// v7: als App installierbar
+if('serviceWorker' in navigator&&location.protocol==='https:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}

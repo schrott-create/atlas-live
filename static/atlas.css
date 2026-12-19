@@ -722,3 +722,8 @@ body:not(.menu-open) .menu-open-btn{display:inline-block}
 
 /* v6: ruhigere Blasen */
 .camcluster span{font-size:10.5px!important;font-weight:800;border-width:1.5px!important;box-shadow:0 1px 4px #0006!important}
+
+/* v7: Overlays ueber der Kopfzeile (Schliessen war verdeckt) */
+.atlas-overlay{z-index:6000}
+#closeRadio,#closeWall,#closeSpace,#closeCommand{background:#0f5f7f;color:#fff;border:1px solid #3cc3e6;font-weight:800;white-space:nowrap;width:auto}
+.city-links{margin-top:6px;line-height:1.7}.city-links a{color:#8fd3ea;text-decoration:none;margin-right:8px;white-space:nowrap}

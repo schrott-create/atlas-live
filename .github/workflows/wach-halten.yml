@@ -1,0 +1,16 @@
+# Hält die kostenlose Render-Instanz wach (schläft sonst nach 15 min ohne Besuch ein).
+# Kostenlos: öffentliches Repository -> GitHub Actions ohne Minutenlimit.
+# Hinweis: GitHub pausiert geplante Abläufe nach 60 Tagen ohne Commit im Repository.
+name: Seite wach halten
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Health aufrufen
+        run: curl -fsS --max-time 90 --retry 2 https://atlas-live-bbuh.onrender.com/health

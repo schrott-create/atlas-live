@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import time
@@ -37,6 +38,85 @@ def _cached_get(url, params=None, ttl=300, **kwargs):
 def home():
     return send_from_directory(BASE_DIR, "atlas_live_erweitert.html")
 
+CITY_PAGES = {
+    "new-york": ("New York City", "New York"),
+    "miami": ("Miami Florida", "Miami"),
+    "los-angeles": ("Los Angeles", "Los Angeles"),
+    "san-francisco": ("San Francisco", "San Francisco"),
+    "las-vegas": ("Las Vegas", "Las Vegas"),
+    "chicago": ("Chicago", "Chicago"),
+    "toronto": ("Toronto", "Toronto"),
+    "vancouver": ("Vancouver", "Vancouver"),
+    "rio-de-janeiro": ("Rio de Janeiro", "Rio de Janeiro"),
+    "london": ("London", "London"),
+    "paris": ("Paris", "Paris"),
+    "amsterdam": ("Amsterdam", "Amsterdam"),
+    "rom": ("Rome", "Rom"),
+    "barcelona": ("Barcelona", "Barcelona"),
+    "venedig": ("Venice", "Venedig"),
+    "istanbul": ("Istanbul", "Istanbul"),
+    "reykjavik": ("Reykjavik", "Reykjavík"),
+    "dubai": ("Dubai", "Dubai"),
+    "tokio": ("Shibuya Crossing Tokyo", "Tokio"),
+    "seoul": ("Seoul", "Seoul"),
+    "shanghai": ("Shanghai China", "Shanghai"),
+    "hongkong": ("Hong Kong", "Hongkong"),
+    "bangkok": ("Bangkok Thailand", "Bangkok"),
+    "singapur": ("Singapore", "Singapur"),
+    "sydney": ("Sydney", "Sydney"),
+    "kapstadt": ("Cape Town", "Kapstadt"),
+    "honolulu": ("Honolulu", "Honolulu"),
+}
+
+
+@app.route("/webcams/<slug>")
+def city_page(slug):
+    # Eigene URL je Stadt (Suchmaschinen); dieselbe App, zoomt automatisch auf die Stadt.
+    entry = CITY_PAGES.get(slug)
+    if not entry:
+        abort(404)
+    key, name = entry
+    with open(os.path.join(BASE_DIR, "atlas_live_erweitert.html"), encoding="utf-8") as handle:
+        page = handle.read()
+    title = "Live-Webcams " + name + " – ATLAS LIVE"
+    desc = "Öffentliche Live-Webcams in " + name + " auf der Karte: Stadt, Verkehr, Wetter und Sehenswürdigkeiten – kostenlos und ohne Anmeldung."
+    canonical = request.host_url.rstrip("/") + "/webcams/" + slug
+    page = re.sub(r"<title>[^<]*</title>", "<title>" + title + "</title>", page, count=1)
+    page = re.sub(r'<meta name="description" content="[^"]*">', '<meta name="description" content="' + desc + '">', page, count=1)
+    inject = '<link rel="canonical" href="' + canonical + '"><script>window.ATLAS_CITY=' + json.dumps(key) + ';</script>'
+    page = page.replace("</head>", inject + "</head>", 1)
+    return Response(page, content_type="text/html; charset=utf-8")
+
+
+@app.route("/manifest.webmanifest")
+def manifest():
+    data = {
+        "name": "ATLAS LIVE – Live-Webcams weltweit",
+        "short_name": "ATLAS LIVE",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#07111c",
+        "theme_color": "#07111c",
+        "icons": [
+            {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        ],
+    }
+    return Response(json.dumps(data, ensure_ascii=False), content_type="application/manifest+json; charset=utf-8")
+
+
+@app.route("/sw.js")
+def service_worker():
+    # Immer zuerst Netz (kein veralteter Stand nach Updates); Cache nur als Offline-Notnagel.
+    body = """const C='atlas-v1';
+self.addEventListener('install',e=>self.skipWaiting());
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.startsWith('/api/'))return;
+e.respondWith(fetch(e.request).then(r=>{if(r.ok){const c=r.clone();caches.open(C).then(x=>x.put(e.request,c))}return r}).catch(()=>caches.match(e.request).then(r=>r||caches.match('/'))))});
+"""
+    return Response(body, content_type="application/javascript; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
 @app.route("/health")
 def health():
     return jsonify({"status": "online", "app": "ATLAS LIVE"})
@@ -56,7 +136,8 @@ def sitemap_xml():
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
         '<url><loc>' + location + '</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>'
-        '</urlset>'
+        + "".join('<url><loc>' + location + 'webcams/' + slug + '</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>' for slug in CITY_PAGES)
+        + '</urlset>'
     )
     return Response(body, content_type="application/xml; charset=utf-8")
 
