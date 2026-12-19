@@ -347,11 +347,13 @@ function openCameraView(camera){
  }
  note.innerHTML='<span>Quelle: '+esc(camera.source||'Öffentliche Webcam')+'. '+(camera.imageUrl?'Aktuelles Standbild; automatische Aktualisierung.':'Live-Player, sofern der Anbieter Einbettung zulässt.')+'</span> '+openLink;
  if(camera.imageUrl){
+  frame.style.background='#050a12';
   const refresh=()=>{frame.src=camera.preserveImageUrl?camera.imageUrl:camera.imageUrl+(camera.imageUrl.includes('?')?'&':'?')+'atlas_refresh='+Date.now();};
   refresh();if(!camera.preserveImageUrl)camRefreshTimer=setInterval(refresh,camera.refreshMs||300000);
  }else frame.src=camera.embedUrl;
  viewer.classList.add('open');
 }
+$('camviewback').onclick=()=>$('camviewclose').click();
 $('camviewclose').onclick=()=>{$('camviewer').classList.remove('open');$('camframe').src='about:blank';$('camframe').style.display='block';stopGlobalCamWhep();if(camRefreshTimer){clearInterval(camRefreshTimer);camRefreshTimer=null;}};
 $('camviewer').addEventListener('click',e=>{if(e.target===$('camviewer'))$('camviewclose').click()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('camviewer').classList.contains('open'))$('camviewclose').click()});
@@ -486,7 +488,7 @@ async function loadGlobalCameraMap(options={}){
  const south=Math.max(-85,bounds.getSouth()),north=Math.min(85,bounds.getNorth());
  const bbox=west<east?[west,south,east,north].join(','):'-180,-85,180,85';
  const zoom=Math.max(0,Math.min(19,Math.round(map.getZoom())));
- const params=new URLSearchParams({bbox,zoom:String(zoom),cluster:'auto',limit:'3000'});
+ const params=new URLSearchParams({bbox:globalCamBboxLock?globalCamBboxLock.bbox:bbox,zoom:String(Math.max(zoom,globalCamBboxLock?11:0)),cluster:'auto',limit:'3000'});
  if(globalCamCategory)params.set('category',globalCamCategory);
  try{
   const data=await fetchJsonSafe(OPEN_EYE_API+'/catalog/map?'+params.toString(),25000);
@@ -752,6 +754,12 @@ async function openGlobalCamera(row){
    return;
   }
   if(view.url&&(['page','embed','html'].some(kind=>String(view.url_type||'').toLowerCase().includes(kind)))){
+   // Betreiberseiten verbieten meist Einbettung -> frueher weisses Fenster. Jetzt: letztes Vorschaubild + Link zum Betreiber.
+   if(cam.preview_url&&cam.preview_state!=='dead'){
+    openCameraView({name:title,place:globalCameraPlace(cam),url:view.url,imageUrl:cam.preview_url,preserveImageUrl:true,source:attribution.name||cam.publisher||'Kamerabetreiber'});
+    $('camviewnote').innerHTML='Letztes Vorschaubild. Das Live-Bild zeigt nur der Betreiber: <a class="cam-source-link" href="'+esc(view.url)+'" target="_blank" rel="noopener noreferrer">Beim Betreiber öffnen ↗</a>';
+    setMessage(title+' · Vorschaubild geöffnet.');return;
+   }
    openCameraView({name:title,category:'portal',url:view.url,source:attribution.name||cam.publisher||'Kamerabetreiber'});
    $('camviewnote').textContent='Diese Quelle ist eine Betreiberseite, kein direkt abspielbarer Videostream. Falls Einbettung blockiert wird, öffne die Originalseite.';
    setMessage(title+' · Betreiberseite geöffnet.');return;
@@ -904,7 +912,24 @@ function getNYCCuratedCameraRows(){
  );
  return rows;
 }
+let globalCamBboxLock=null;
 async function searchGlobalCity(city){
+ const rule0=GLOBAL_CITY_MATCH[city];
+ if(rule0&&Array.isArray(rule0.bbox)){
+  const [s,n,w,e]=rule0.bbox;
+  document.querySelectorAll('[data-global-city]').forEach(b=>b.classList.toggle('active',b.dataset.globalCity===city));
+  clearGlobalCamMarkers();
+  globalCamBboxLock={bbox:[w,s,e,n].join(','),city};
+  if(!map.hasLayer(pointLayers.webcams))pointLayers.webcams.addTo(map);
+  map.fitBounds([[s,w],[n,e]],{padding:[20,20]});
+  if(window.innerWidth<=760&&typeof closeMainMenu==='function')closeMainMenu();
+  await loadGlobalCameraMap();
+  setMessage(city+': nur Kameras im Stadtgebiet. Karte verschieben zeigt wieder alles.');
+  return;
+ }
+ return searchGlobalCityOld(city);
+}
+async function searchGlobalCityOld(city){
  const button=[...document.querySelectorAll('[data-global-city]')].find(item=>item.dataset.globalCity===city);
  $('globalCamQuery').value=city;
  if(city==='New York City'){
@@ -984,8 +1009,10 @@ async function searchGlobalCategory(category,button){
 }
 $('globalCamCitiesButton').addEventListener('click',searchGlobalWorldCities);
 document.querySelectorAll('[data-global-city]').forEach(button=>button.addEventListener('click',()=>searchGlobalCity(button.dataset.globalCity)));
-document.querySelectorAll('[data-global-category]').forEach(button=>button.addEventListener('click',()=>searchGlobalCategory(button.dataset.globalCategory,button)));
+const CAT_BUTTON_MAP={wildlife:'wildlife',surf:'surf',ski:'ski',port:'port'};
+document.querySelectorAll('[data-global-category]').forEach(button=>button.addEventListener('click',()=>{const k=CAT_BUTTON_MAP[button.dataset.globalCategory];const f=k&&document.querySelector('#mapFilter button[data-cat="'+k+'"]');if(f){f.click();setMessage(camCatLabel(k)+': Kamerapunkte auf der Karte gefiltert.');}else searchGlobalCategory(button.dataset.globalCategory,button)}));
 
+map.on('dragstart',()=>{if(globalCamBboxLock){globalCamBboxLock=null;document.querySelectorAll('[data-global-city].active').forEach(b=>b.classList.remove('active'))}});
 map.on('moveend',()=>{
  if(!map.hasLayer(pointLayers.webcams))return;
  if(globalCamTimer)clearTimeout(globalCamTimer);
