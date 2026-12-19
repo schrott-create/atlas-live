@@ -719,3 +719,6 @@ body:not(.menu-open) .menu-open-btn{display:inline-block}
 .vp-favs{margin-right:6px!important}.vp-favs.on{background:#e0a92e;color:#111}
 @media(max-width:520px){.camviewhead strong{flex-basis:100%}.camtool,.camviewclose-big{flex:1}}
 .camviewer{z-index:6000}
+
+/* v6: ruhigere Blasen */
+.camcluster span{font-size:10.5px!important;font-weight:800;border-width:1.5px!important;box-shadow:0 1px 4px #0006!important}

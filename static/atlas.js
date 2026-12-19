@@ -364,6 +364,10 @@ $('camviewback').onclick=()=>$('camviewclose').click();
 $('camviewclose').onclick=()=>{$('camviewer').classList.remove('open');$('camframe').removeAttribute('srcdoc');$('camframe').src='about:blank';$('camframe').style.display='block';stopGlobalCamWhep();if(camRefreshTimer){clearInterval(camRefreshTimer);camRefreshTimer=null;}};
 $('camviewer').addEventListener('click',e=>{if(e.target===$('camviewer'))$('camviewclose').click()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('camviewer').classList.contains('open'))$('camviewclose').click()});
+// v6: eigene Kameraliste (u. a. 2.000+ Fintraffic) erst ab Zoom 9, sonst ueberdeckt sie die Buendelung
+const localCamLayer=L.layerGroup();
+function syncLocalCamLayer(){const show=map.getZoom()>=9;if(show&&!pointLayers.webcams.hasLayer(localCamLayer))pointLayers.webcams.addLayer(localCamLayer);else if(!show&&pointLayers.webcams.hasLayer(localCamLayer))pointLayers.webcams.removeLayer(localCamLayer)}
+map.on('zoomend',syncLocalCamLayer);
 async function getFintrafficCameraSources(){
  try{
   const data=await fetchJsonSafe('/api/fintraffic/stations',25000),features=Array.isArray(data.features)?data.features:[];
@@ -396,7 +400,7 @@ async function loadCityCams(){
  const fintrafficSources=await getFintrafficCameraSources();
  cameraSourceCache=[...citySources,...regionalSources,...worldSources,...fintrafficSources];
  const keys=['webcams','germany','northsea','usa','harbors'];
- keys.forEach(key=>{pointLayers[key].clearLayers();loadedPointLayers.add(key);});
+ keys.forEach(key=>{pointLayers[key].clearLayers();loadedPointLayers.add(key);});localCamLayer.clearLayers();syncLocalCamLayer();
  const valid=cameraSourceCache.filter(c=>{
   const lat=Number(c.lat),lon=Number(c.lon);
   return Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180&&(lat!==0||lon!==0)&&(c.embedUrl||c.imageUrl||(c.category==='portal'&&(c.local===true||/Berlin/i.test([c.name,c.place].join(' ')))));
@@ -412,7 +416,7 @@ async function loadCityCams(){
  keys.forEach(key=>{
   valid.filter(matches[key]).forEach(c=>{
    const lat=Number(c.lat),lon=Number(c.lon),style=styles[key];
-   const marker=L.circleMarker([lat,lon],{radius:7,color:style[0],weight:2,fillColor:style[1],fillOpacity:.94}).addTo(pointLayers[key]);
+   const marker=L.circleMarker([lat,lon],{radius:key==='webcams'?5:7,color:style[0],weight:key==='webcams'?1.5:2,fillColor:style[1],fillOpacity:.94}).addTo(key==='webcams'?localCamLayer:pointLayers[key]);
    marker.bindPopup('<b>'+esc(c.name)+'</b><br>'+esc(c.place)+'<br><small>'+esc(c.source)+'</small><br><small>Die Kamera öffnet sich direkt in ATLAS LIVE.</small>');
    marker.on('click',()=>openCameraView(c));
    cityMarkers.push(marker);
@@ -476,7 +480,7 @@ function addGlobalCamMarker(row,cluster=false){
  let marker;
  if(cluster&&count<=1){cluster=false;row={...row,category:Object.keys(row.categories||{})[0]||row.category};}
  if(cluster){
-  const size=Math.round(Math.max(26,Math.min(58,18+Math.log2(Math.max(1,count))*4)));
+  const size=Math.round(Math.max(22,Math.min(46,19+Math.log10(Math.max(1,count))*6.5)));
   const label=count>=10000?Math.round(count/1000)+'k':count>=1000?(count/1000).toFixed(1).replace('.0','')+'k':String(count);
   marker=L.marker([lat,lon],{icon:L.divIcon({className:'camcluster',html:'<span>'+label+'</span>',iconSize:[size,size]})}).addTo(pointLayers.webcams);
   const cats=Object.entries(row.categories||{}).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>'<span style="color:'+camCatColor(k)+'">●</span> '+esc(camCatLabel(k))+': '+v).join('<br>');
@@ -515,6 +519,17 @@ async function loadPictureCams(){
  }
  return rows.filter(r=>Number.isFinite(Number(r.lat))&&b.contains([r.lat,r.lon])&&(!globalCamCategory||r.category===globalCamCategory)&&r.is_free!==false&&hasPicture(r));
 }
+// v6: Blasen + Einzelpunkte im Browser auf ein Pixelraster zusammenfassen (weniger Unruhe)
+function mergeForDisplay(clusters,items){
+ const z=map.getZoom();if(z>=13)return {clusters,items};
+ const cell=z<=5?100:z<=8?80:z<=10?62:48,cells=new Map();
+ const add=(lat,lon,count,cats,item)=>{const p=map.project([lat,lon],z),key=Math.floor(p.x/cell)+':'+Math.floor(p.y/cell);let g=cells.get(key);if(!g){g={lat:0,lon:0,count:0,categories:{},items:[]};cells.set(key,g)}g.lat+=lat*count;g.lon+=lon*count;g.count+=count;Object.entries(cats||{}).forEach(([k,v])=>g.categories[k]=(g.categories[k]||0)+v);if(item)g.items.push(item)};
+ clusters.forEach(c=>add(Number(c.lat),Number(c.lon),Number(c.count)||1,c.categories,null));
+ items.forEach(i=>add(Number(i.lat),Number(i.lon),1,{[i.category||'other']:1},i));
+ const outC=[],outI=[];
+ cells.forEach((g,k)=>{if(g.count<=3&&g.items.length===g.count){outI.push(...g.items)}else outC.push({id:'m'+k,lat:g.lat/g.count,lon:g.lon/g.count,count:g.count,categories:g.categories})});
+ return {clusters:outC,items:outI};
+}
 async function loadGlobalCameraMap(options={}){
  const request=++globalCamRequest;
  const bounds=map.getBounds();
@@ -538,8 +553,9 @@ async function loadGlobalCameraMap(options={}){
   if(request!==globalCamRequest)return;
   const clusters=Array.isArray(data.clusters)?data.clusters:[],items=(Array.isArray(data.items)?data.items:[]).filter(dayNightOk);
   clearGlobalCamMarkers();
-  clusters.forEach(item=>addGlobalCamMarker(item,true));
-  items.forEach(item=>addGlobalCamMarker(item,false));
+  const shown=mergeForDisplay(clusters,items);
+  shown.clusters.forEach(item=>addGlobalCamMarker(item,true));
+  shown.items.forEach(item=>addGlobalCamMarker(item,false));
   const total=Number(data.total)||items.length;
   viewportRows=items;viewportClustered=clusters.length>0;renderViewportList(total);
   const what=globalCamCategory?' ('+camCatLabel(globalCamCategory)+')':'';
@@ -1213,7 +1229,7 @@ async function setMapLayerVisible(key,forceVisible=null){
    else if(key==='space')await loadSpaceTracker();
    else if(key==='sights'||key==='nature')loadDiscoveryLayer(key);
   }
-  if(!loadedPointLayers.has(key)||!group.getLayers().length){
+  if(key!=='webcams'&&(!loadedPointLayers.has(key)||!group.getLayers().length)){
    button?.classList.remove('active');button?.setAttribute('aria-pressed','false');
    setMessage(key==='windy'?'Für Windy-Punkte wird ein gültiger persönlicher API-Key benötigt.':'Für diese Ebene sind gerade keine direkt georeferenzierten Punkte verfügbar.');
    return;
