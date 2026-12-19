@@ -708,3 +708,14 @@ body:not(.menu-open) .menu-open-btn{display:inline-block}
 @media(min-width:761px){.mapfilter{top:10px;left:60px;right:250px;transform:none;max-width:none;width:max-content;max-width:calc(100% - 310px)}body.menu-open .mapfilter{left:calc(var(--menu-w,330px) + 60px);max-width:calc(100% - var(--menu-w,330px) - 310px)}}
 .menu-open-btn{white-space:nowrap;font-size:13px;line-height:1.1}
 @media(max-width:760px){.mapbadge{display:none}.menu-open-btn{padding:6px 10px}}
+
+/* v5: Extra-Filter, Viewer-Werkzeuge, Favoriten */
+.mapfilter .mf-extra{background:#13263a;border:1px solid #2f5574;color:#dceaf7}
+.mapfilter .mf-extra.on{background:#e0a92e;color:#111;border-color:#ffd15c}
+.mapfilter .mf-sep{flex:none;width:1px;align-self:stretch;background:#2f5574;margin:0 3px}
+.camtool{width:auto!important;margin:0 6px 0 0!important;padding:8px 11px!important;white-space:nowrap;background:#13263a;border:1px solid #2f5574;color:#fff;font-weight:700}
+.camtool.on{background:#e0a92e;color:#111;border-color:#ffd15c}
+.camviewhead{display:flex;align-items:center;gap:6px}.camviewhead strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vp-favs{margin-right:6px!important}.vp-favs.on{background:#e0a92e;color:#111}
+@media(max-width:520px){.camviewhead strong{flex-basis:100%}.camtool,.camviewclose-big{flex:1}}
+.camviewer{z-index:6000}

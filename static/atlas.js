@@ -338,7 +338,9 @@ function frameDoc(inner){return '<!doctype html><html><body style="margin:0;heig
 function showFrameImage(url){$('camframe').srcdoc=frameDoc('<img src="'+esc(url)+'" style="max-width:100%;max-height:100vh;object-fit:contain">')}
 function showFrameLink(url,title){$('camframe').srcdoc=frameDoc('<div style="padding:24px;max-width:420px"><div style="font-size:42px">📡</div><p style="font-size:17px;font-weight:700;margin:10px 0">'+esc(title||'Live-Kamera')+'</p><p style="opacity:.8">Diese Kamera zeigt ihr Live-Bild nur auf der Seite des Betreibers.</p>'+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:14px;padding:12px 18px;border-radius:10px;background:#0f5f7f;color:#fff;font-weight:800;text-decoration:none">Live-Bild beim Betreiber öffnen ↗</a>':'')+'</div>')}
 function youtubeIdFrom(url){const m=String(url||'').match(/(?:earthlive\.tv\/[^?#]*?\/|youtube\.com\/(?:watch\?v=|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?=$|[-?&#/])/);return m?m[1]:''}
+function updateCamTools(){const on=!!currentCatalogCam;['camfav','camshare'].forEach(id=>{const b=$(id);if(b)b.hidden=!on});const f=$('camfav');if(f&&on){const has=!!camFavs[currentCatalogCam.id];f.textContent=has?'★ Gemerkt':'☆ Merken';f.classList.toggle('on',has)}}
 function openCameraView(camera){
+ if(!camera.catalogId){currentCatalogCam=null;updateCamTools();}
  const frame=$('camframe'),viewer=$('camviewer'),note=$('camviewnote');
  if(camRefreshTimer){clearInterval(camRefreshTimer);camRefreshTimer=null;}
  $('camviewtitle').textContent=camera.name||'Öffentliche Kamera';
@@ -487,6 +489,32 @@ function addGlobalCamMarker(row,cluster=false){
  }
  globalCamMarkers.push(marker);
 }
+// v5: Nur-mit-Bild, Tag/Nacht, Favoriten, Direktlink
+let camOnlyPicture=false,camDayNight='',currentCatalogCam=null,showFavCams=false;
+const CAM_FAV_KEY='atlas-cam-favs-v1';
+let camFavs={};try{camFavs=JSON.parse(localStorage.getItem(CAM_FAV_KEY)||'{}')||{}}catch{camFavs={}}
+function saveCamFavs(){try{localStorage.setItem(CAM_FAV_KEY,JSON.stringify(camFavs))}catch{setMessage('Favoriten können in diesem Browser nicht gespeichert werden.')}}
+function sunAltitude(lat,lon,date=new Date()){
+ const rad=Math.PI/180,d=(date.getTime()/86400000)-10957.5;
+ const g=(357.529+0.98560028*d)*rad,q=280.459+0.98564736*d;
+ const L=(q+1.915*Math.sin(g)+0.020*Math.sin(2*g))*rad,e=(23.439-0.00000036*d)*rad;
+ const dec=Math.asin(Math.sin(e)*Math.sin(L)),ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L));
+ const gmst=(18.697374558+24.06570982441908*d)%24,ha=((gmst*15+lon)*rad)-ra;
+ return Math.asin(Math.sin(lat*rad)*Math.sin(dec)+Math.cos(lat*rad)*Math.cos(dec)*Math.cos(ha))/rad;
+}
+function dayNightOk(row){if(!camDayNight)return true;const a=sunAltitude(Number(row.lat),Number(row.lon));return camDayNight==='day'?a>-0.8:a<-6}
+function hasPicture(row){const v=row.view||{},r=String(v.render||'').toLowerCase();if(['image','video','whep','hls'].includes(r))return true;if(youtubeIdFrom(v.url))return true;if(String(v.url_type||'').toLowerCase()==='image'&&v.url)return true;return !!(row.preview_url&&PREVIEW_OK(row.preview_state)&&row.preview_state!=='missing'&&String(row.preview_state||'ready')==='ready')}
+async function loadPictureCams(){
+ const c=map.getCenter(),b=map.getBounds();
+ const radius=Math.min(50,Math.max(2,map.distance(b.getNorthEast(),b.getSouthWest())/2000));
+ const rows=[];let cursor='';
+ for(let page=0;page<3;page++){
+  const p=new URLSearchParams({near:c.lat.toFixed(4)+','+c.lng.toFixed(4),radius_km:radius.toFixed(1),limit:'100'});if(cursor)p.set('cursor',cursor);
+  const d=await fetchJsonSafe(OPEN_EYE_API+'/catalog?'+p.toString(),20000);
+  (d.items||[]).forEach(x=>rows.push(x));cursor=d.next_cursor||'';if(!cursor)break;
+ }
+ return rows.filter(r=>Number.isFinite(Number(r.lat))&&b.contains([r.lat,r.lon])&&(!globalCamCategory||r.category===globalCamCategory)&&r.is_free!==false&&hasPicture(r));
+}
 async function loadGlobalCameraMap(options={}){
  const request=++globalCamRequest;
  const bounds=map.getBounds();
@@ -497,16 +525,26 @@ async function loadGlobalCameraMap(options={}){
  const params=new URLSearchParams({bbox:globalCamBboxLock?globalCamBboxLock.bbox:bbox,zoom:String(Math.max(zoom,globalCamBboxLock?11:0)),cluster:'auto',limit:'3000'});
  if(globalCamCategory)params.set('category',globalCamCategory);
  try{
+  if(camOnlyPicture&&map.getZoom()>=10&&!globalCamBboxLock?.city){
+   const rowsP=(await loadPictureCams()).filter(dayNightOk);
+   if(request!==globalCamRequest)return;
+   clearGlobalCamMarkers();rowsP.forEach(item=>addGlobalCamMarker(item,false));
+   viewportRows=rowsP;viewportClustered=false;renderViewportList(rowsP.length);
+   $('globalCamStatus').textContent=rowsP.length+' Kameras mit Bild oder Video im Ausschnitt'+(camDayNight?(camDayNight==='day'?' · gerade Tag':' · gerade Nacht'):'');
+   if(!options.silent)setMessage(rowsP.length+' Kameras mit Bild oder Video.');
+   return;
+  }
   const data=await fetchJsonSafe(OPEN_EYE_API+'/catalog/map?'+params.toString(),25000);
   if(request!==globalCamRequest)return;
-  const clusters=Array.isArray(data.clusters)?data.clusters:[],items=Array.isArray(data.items)?data.items:[];
+  const clusters=Array.isArray(data.clusters)?data.clusters:[],items=(Array.isArray(data.items)?data.items:[]).filter(dayNightOk);
   clearGlobalCamMarkers();
   clusters.forEach(item=>addGlobalCamMarker(item,true));
   items.forEach(item=>addGlobalCamMarker(item,false));
   const total=Number(data.total)||items.length;
   viewportRows=items;viewportClustered=clusters.length>0;renderViewportList(total);
   const what=globalCamCategory?' ('+camCatLabel(globalCamCategory)+')':'';
-  $('globalCamStatus').textContent=total.toLocaleString('de-DE')+' Kameras'+what+' im Kartenausschnitt'+(viewportClustered?' · gebündelt, zum Aufteilen hineinzoomen':' · '+items.length.toLocaleString('de-DE')+' einzeln angezeigt');
+  const hint=(camOnlyPicture&&map.getZoom()<10?' · „Nur mit Bild“ wirkt ab näherem Zoom':'')+(camDayNight&&viewportClustered?' · Tag/Nacht wirkt beim Hineinzoomen':'');
+  $('globalCamStatus').textContent=total.toLocaleString('de-DE')+' Kameras'+what+' im Kartenausschnitt'+(viewportClustered?' · gebündelt, zum Aufteilen hineinzoomen':' · '+items.length.toLocaleString('de-DE')+' einzeln angezeigt')+hint;
   if(!options.silent)setMessage(total.toLocaleString('de-DE')+' öffentliche Kameras im Kartenausschnitt.');
  }catch(error){
   if(request!==globalCamRequest)return;
@@ -516,8 +554,10 @@ async function loadGlobalCameraMap(options={}){
 }
 function renderViewportList(total){
  const box=$('viewportList');if(!box)return;
- const head=$('viewportHead');if(head)head.textContent='Im Kartenausschnitt · '+(Number(total)||0).toLocaleString('de-DE');
+ const head=$('viewportHead');if(head)head.textContent=showFavCams?'♥ Meine Kameras · '+Object.keys(camFavs).length:'Im Kartenausschnitt · '+(Number(total)||0).toLocaleString('de-DE');
  box.innerHTML='';box.classList.toggle('grid',viewportGrid);
+ if(showFavCams){const favRows=Object.values(camFavs);if(!favRows.length){const p=document.createElement('p');p.className='note';p.textContent='Noch keine Favoriten. Kamera öffnen und „☆ Merken“ drücken.';box.appendChild(p);return}
+  favRows.forEach(row=>{const el=document.createElement('button');el.type='button';el.className='vp-item';el.innerHTML='<span class="vp-text"><i style="background:'+camCatColor(row.category)+'"></i><b>'+esc(row.title||'Kamera')+'</b><small>'+esc(camCatLabel(row.category))+'</small></span>';el.onclick=()=>{map.setView([row.lat,row.lon],Math.max(map.getZoom(),13));openGlobalCamera({id:row.id,title:row.title,lat:row.lat,lon:row.lon,category:row.category})};box.appendChild(el)});return}
  if(viewportClustered||!viewportRows.length){const p=document.createElement('p');p.className='note';p.textContent=viewportClustered?'Viele Kameras: auf der Karte in eine Zahlenblase klicken oder hineinzoomen, dann erscheinen sie hier einzeln.':'Keine Kameras im Ausschnitt. Karte verschieben oder Filter ändern.';box.appendChild(p);return;}
  const c=map.getCenter();
  const rows=[...viewportRows].sort((a,b)=>map.distance(c,[a.lat,a.lon])-map.distance(c,[b.lat,b.lon])).slice(0,viewportGrid?24:60);
@@ -738,6 +778,7 @@ async function openGlobalCamera(row){
    const response=await fetchJsonSafe(OPEN_EYE_API+'/catalog/'+encodeURIComponent(row.id),18000);
    cam=response.item||response.camera||response;
   }
+  currentCatalogCam={id:cam.id||row.id,title:cam.title||row.title,lat:Number(cam.lat??row.lat),lon:Number(cam.lon??row.lon),category:cam.category||row.category};updateCamTools();
   const view=cam.view||{},attribution=cam.redistribution?.attribution||{};
   const source=view.url||cam.preview_url||'';
   const title=cam.title||cam.handle||'Öffentliche Kamera';
@@ -763,26 +804,26 @@ async function openGlobalCamera(row){
    // Betreiberseiten verbieten meist Einbettung -> frueher weisses Fenster. Jetzt: letztes Vorschaubild + Link zum Betreiber.
    const yt=youtubeIdFrom(view.url);
    if(yt){
-    openCameraView({name:title,place:globalCameraPlace(cam),url:view.url,embedUrl:'https://www.youtube-nocookie.com/embed/'+yt+'?autoplay=1&mute=1&playsinline=1',source:attribution.name||cam.publisher||'YouTube'});
+    openCameraView({catalogId:currentCatalogCam?.id,name:title,place:globalCameraPlace(cam),url:view.url,embedUrl:'https://www.youtube-nocookie.com/embed/'+yt+'?autoplay=1&mute=1&playsinline=1',source:attribution.name||cam.publisher||'YouTube'});
     $('camviewnote').innerHTML='YouTube-Livestream. Zeigt YouTube „nicht verfügbar“, ist dieser Stream beendet: <a class="cam-source-link" href="'+esc(view.url)+'" target="_blank" rel="noopener noreferrer">aktuellen Stream beim Betreiber öffnen ↗</a>';setMessage(title+' · YouTube-Livestream gestartet.');return;
    }
    if(cam.preview_url&&PREVIEW_OK(cam.preview_state)){
-    openCameraView({name:title,place:globalCameraPlace(cam),url:view.url,imageUrl:cam.preview_url,preserveImageUrl:true,source:attribution.name||cam.publisher||'Kamerabetreiber'});
+    openCameraView({catalogId:currentCatalogCam?.id,name:title,place:globalCameraPlace(cam),url:view.url,imageUrl:cam.preview_url,preserveImageUrl:true,source:attribution.name||cam.publisher||'Kamerabetreiber'});
     $('camviewnote').innerHTML='Letztes Vorschaubild. Das Live-Bild zeigt nur der Betreiber: <a class="cam-source-link" href="'+esc(view.url)+'" target="_blank" rel="noopener noreferrer">Beim Betreiber öffnen ↗</a>';
     setMessage(title+' · Vorschaubild geöffnet.');return;
    }
-   openCameraView({name:title,category:'portal',url:view.url,source:attribution.name||cam.publisher||'Kamerabetreiber'});
+   openCameraView({catalogId:currentCatalogCam?.id,name:title,category:'portal',url:view.url,source:attribution.name||cam.publisher||'Kamerabetreiber'});
    $('camviewnote').textContent='Diese Quelle ist eine Betreiberseite, kein direkt abspielbarer Videostream. Falls Einbettung blockiert wird, öffne die Originalseite.';
    setMessage(title+' · Betreiberseite geöffnet.');return;
   }
   if(view.render==='image'||(cam.preview_url&&PREVIEW_OK(cam.preview_state))||view.url_type==='image'){
    if(!source)throw new Error('Für diese Kamera ist gerade kein Bildlink verfügbar.');
-   openCameraView({name:title,place:globalCameraPlace(cam),url:source,imageUrl:source,preserveImageUrl:true,source:attribution.name||cam.publisher||'OpenEye'});
+   openCameraView({catalogId:currentCatalogCam?.id,name:title,place:globalCameraPlace(cam),url:source,imageUrl:source,preserveImageUrl:true,source:attribution.name||cam.publisher||'OpenEye'});
    $('camviewnote').textContent='Kamera-Bild / letzter verfügbarer Frame – kein bestätigter Video-Livestream. Quelle: '+(attribution.name||cam.publisher||'OpenEye');
    setMessage(title+' · Kamera-Bild geöffnet (kein Live-Video).');return;
   }
   if(view.render==='link'&&source){
-   openCameraView({name:title,category:'portal',url:source,source:attribution.name||cam.publisher||'Kamerabetreiber'});
+   openCameraView({catalogId:currentCatalogCam?.id,name:title,category:'portal',url:source,source:attribution.name||cam.publisher||'Kamerabetreiber'});
    $('camviewnote').textContent='Diese Kamera wird auf der offiziellen Betreiberseite angezeigt.';
    setMessage(title+' · offizielle Kameraseite geöffnet.');return;
   }
@@ -1463,10 +1504,16 @@ $('commandTrains').onclick=()=>loadDigitrafficGeoJSON('https://rata.digitraffic.
 (function(){
  const bar=$('mapFilter');if(!bar)return;
  const mk=(key,label,color)=>{const b=document.createElement('button');b.type='button';b.dataset.cat=key;b.innerHTML=(color?'<i style="background:'+color+'"></i>':'')+label;b.className=key===globalCamCategory?'on':'';
-  b.onclick=async()=>{globalCamCategory=key;bar.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  b.onclick=async()=>{globalCamCategory=key;bar.querySelectorAll('button[data-cat]').forEach(x=>x.classList.toggle('on',x===b));
    if(!map.hasLayer(pointLayers.webcams)){const lb=document.querySelector('[data-layer="webcams"]');if(lb)lb.click();else{pointLayers.webcams.addTo(map);await loadGlobalCameraMap()}}else await loadGlobalCameraMap();};
   bar.appendChild(b)};
  mk('','Alle');Object.entries(CAM_CATS).forEach(([k,[l,c]])=>mk(k,l,c));
+ const sep=document.createElement('span');sep.className='mf-sep';bar.prepend(sep);
+ const ensure=async()=>{if(!map.hasLayer(pointLayers.webcams)){pointLayers.webcams.addTo(map)}await loadGlobalCameraMap()};
+ const ex=(id,label,title,fn)=>{const b=document.createElement('button');b.type='button';b.id=id;b.className='mf-extra';b.textContent=label;b.title=title;b.onclick=()=>{fn(b);ensure()};bar.insertBefore(b,sep)};
+ ex('mfPicture','🖼 Nur mit Bild','Nur Kameras mit Bild oder Video (ab näherem Zoom)',b=>{camOnlyPicture=!camOnlyPicture;b.classList.toggle('on',camOnlyPicture)});
+ ex('mfDay','☀ Tag','Nur Kameras, wo gerade Tag ist',b=>{camDayNight=camDayNight==='day'?'':'day';b.classList.toggle('on',camDayNight==='day');bar.querySelector('#mfNight').classList.remove('on')});
+ ex('mfNight','🌙 Nacht','Nur Kameras, wo gerade Nacht ist',b=>{camDayNight=camDayNight==='night'?'':'night';b.classList.toggle('on',camDayNight==='night');bar.querySelector('#mfDay').classList.remove('on')});
 })();
 // --- Liste/Kacheln umschalten
 $('viewportToggle')?.addEventListener('click',e=>{viewportGrid=!viewportGrid;e.currentTarget.textContent=viewportGrid?'☰ Liste':'▦ Kacheln';renderViewportList(viewportRows.length)});
@@ -1495,3 +1542,8 @@ setTimeout(()=>{if(!map.hasLayer(pointLayers.webcams)){const lb=document.querySe
 
 $('nearMe').onclick=()=>{if(!navigator.geolocation){setMessage('Standort wird von diesem Browser nicht unterstützt.');return}setMessage('Standort wird ermittelt …');navigator.geolocation.getCurrentPosition(p=>{globalCamBboxLock=null;if(!map.hasLayer(pointLayers.webcams))pointLayers.webcams.addTo(map);map.setView([p.coords.latitude,p.coords.longitude],11);setMessage('Kameras in deiner Nähe.');if(window.innerWidth<=760&&typeof closeMainMenu==='function')closeMainMenu()},()=>setMessage('Standort nicht freigegeben. Suche stattdessen einen Ort.'),{timeout:10000,maximumAge:600000})};
 $('menuOpenBtn').onclick=()=>$('homeMenuButton').click();
+
+$('camfav').onclick=()=>{const c=currentCatalogCam;if(!c)return;if(camFavs[c.id]){delete camFavs[c.id];setMessage('Aus Favoriten entfernt.')}else{camFavs[c.id]=c;setMessage('Als Favorit gespeichert.')}saveCamFavs();updateCamTools();if(showFavCams)renderViewportList(0)};
+$('camshare').onclick=async()=>{const c=currentCatalogCam;if(!c)return;const url=location.origin+location.pathname+'?cam='+encodeURIComponent(c.id);try{if(navigator.share&&matchMedia('(max-width:760px)').matches){await navigator.share({title:c.title||'Live-Kamera',url})}else{await navigator.clipboard.writeText(url);setMessage('Link zur Kamera kopiert.');$('camshare').textContent='✓ Kopiert';setTimeout(()=>$('camshare').textContent='🔗 Link',1500)}}catch{prompt('Link zur Kamera:',url)}};
+$('vpFavs').onclick=e=>{showFavCams=!showFavCams;e.currentTarget.classList.toggle('on',showFavCams);renderViewportList(viewportRows.length)};
+(async function(){const id=new URLSearchParams(location.search).get('cam');if(!id)return;try{const d=await fetchJsonSafe(OPEN_EYE_API+'/catalog/'+encodeURIComponent(id),18000);const cam=d.item||d.camera||d;if(!cam||!Number.isFinite(Number(cam.lat)))throw new Error('Kamera nicht gefunden');setTimeout(()=>{map.setView([cam.lat,cam.lon],14);openGlobalCamera(cam)},900)}catch(err){setMessage('Geteilte Kamera nicht gefunden: '+err.message)}})();
